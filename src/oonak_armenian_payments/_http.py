@@ -16,7 +16,7 @@ import httpx
 from .exceptions import GatewayConfigurationError
 from .redactor import redact_string
 
-USER_AGENT = "OonaTools-Python-ArmenianPayments/1.0.0"
+USER_AGENT = "OonaTools-Python-ArmenianPayments/1.0.1"
 _CONTROL_CHARS_RE = re.compile(r"[\r\n\0]")
 _WHITESPACE_RE = re.compile(r"[\r\n\t]+")
 
