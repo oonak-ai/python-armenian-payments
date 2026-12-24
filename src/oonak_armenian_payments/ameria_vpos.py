@@ -118,6 +118,8 @@ def build_vpos_order_id(
 
 def build_ameria_opaque(order_id: int, vpos_order_id: int, secret: str) -> str:
     """Build an HMAC-SHA256 authenticated `Opaque` binding merchant order_id to vPOS OrderID."""
+    if not secret.strip():
+        raise ValueError("Ameriabank Opaque signing secret must not be empty.")
     payload = f"{int(order_id)}:{int(vpos_order_id)}"
     sig = hmac_sha256_hex(payload, secret)[:16]
     return f"{payload}:{sig}"
@@ -125,7 +127,7 @@ def build_ameria_opaque(order_id: int, vpos_order_id: int, secret: str) -> str:
 
 def verify_ameria_opaque(opaque: str, secret: str) -> bool:
     """Timing-safe verification of an Ameriabank HMAC `Opaque` token."""
-    if not secret:
+    if not secret.strip():
         return False
     parts = opaque.split(":")
     if len(parts) != 3:
@@ -259,7 +261,7 @@ class _BaseAmeriaClient:
         self._timeout = clamp_timeout(config.timeout)
 
     def _is_configured(self) -> bool:
-        return bool(self._client_id and self._username and self._password)
+        return bool(self._client_id and self._username and self._password.strip())
 
     def _prepare_init_payload(
         self,

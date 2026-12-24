@@ -89,8 +89,17 @@ def compute_telcell_request_code(
     valid_days: str,
 ) -> str:
     """Compute lowercase 32-char MD5 `security_code` for Telcell `PostInvoice`."""
+    cleaned_key = shop_key.strip()
+    if not cleaned_key:
+        raise ValueError("Telcell shop_key must not be empty.")
     return md5_hex(
-        shop_key + issuer + currency + price + product_base64 + issuer_id_base64 + valid_days
+        cleaned_key
+        + issuer.strip()
+        + currency
+        + price
+        + product_base64
+        + issuer_id_base64
+        + valid_days
     )
 
 
@@ -106,8 +115,11 @@ def compute_telcell_callback_checksum(
     status: str,
 ) -> str:
     """Compute lowercase 32-char MD5 `checksum` for Telcell callback verification."""
+    cleaned_key = shop_key.strip()
+    if not cleaned_key:
+        raise ValueError("Telcell shop_key must not be empty.")
     return md5_hex(
-        shop_key + invoice + issuer_id + payment_id + currency + sum_amount + time_str + status
+        cleaned_key + invoice + issuer_id + payment_id + currency + sum_amount + time_str + status
     )
 
 
@@ -116,7 +128,8 @@ def verify_telcell_callback_checksum(
     shop_key: str,
 ) -> bool:
     """Timing-safe verification of incoming Telcell callback `checksum`."""
-    if not shop_key.strip():
+    cleaned_key = shop_key.strip()
+    if not cleaned_key:
         return False
     raw_received = payload.get("checksum")
     received = raw_received.strip().lower() if isinstance(raw_received, str) else ""
@@ -128,7 +141,7 @@ def verify_telcell_callback_checksum(
         return "" if val is None else str(val)
 
     expected = compute_telcell_callback_checksum(
-        shop_key=shop_key,
+        shop_key=cleaned_key,
         invoice=_raw_str("invoice"),
         issuer_id=_raw_str("issuer_id"),
         payment_id=_raw_str("payment_id"),

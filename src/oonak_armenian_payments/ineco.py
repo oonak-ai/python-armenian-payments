@@ -205,7 +205,7 @@ class _BaseInecoClient:
         self._timeout = clamp_timeout(config.timeout)
 
     def _is_configured(self) -> bool:
-        return bool(self._username and self._password)
+        return bool(self._username and self._password.strip())
 
     def _encode_post(self, params: dict[str, str | int]) -> tuple[dict[str, str], str]:
         if self._request_format == "form":

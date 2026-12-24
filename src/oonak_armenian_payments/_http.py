@@ -16,8 +16,8 @@ import httpx
 from .exceptions import GatewayConfigurationError
 from .redactor import redact_string
 
-USER_AGENT = "OonaTools-Python-ArmenianPayments/1.0.1"
-_CONTROL_CHARS_RE = re.compile(r"[\r\n\0]")
+USER_AGENT = "OonaTools-Python-ArmenianPayments/1.0.2"
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
 _WHITESPACE_RE = re.compile(r"[\r\n\t]+")
 
 
@@ -63,12 +63,17 @@ def normalize_https_base_url(url: str, label: str) -> str:
 
 
 def is_safe_https_redirect_url(url: str) -> bool:
-    """Return True iff `url` is a clean HTTPS URL with a hostname and no control characters."""
+    """Return True iff `url` is a clean HTTPS URL with a hostname, no userinfo, no control chars."""
     trimmed = url.strip()
     if not trimmed or _CONTROL_CHARS_RE.search(trimmed):
         return False
     parsed = urlparse(trimmed)
-    return parsed.scheme.lower() == "https" and bool(parsed.hostname)
+    return (
+        parsed.scheme.lower() == "https"
+        and bool(parsed.hostname)
+        and parsed.username is None
+        and parsed.password is None
+    )
 
 
 def append_query_params(base_url: str, params: dict[str, str]) -> str:
@@ -147,7 +152,7 @@ def request_json(
     gateway_label: str,
 ) -> HttpJsonResult:
     merged_headers = {
-        "Accept": "application/json",
+        "Accept": "application/json, text/plain, */*",
         "User-Agent": USER_AGENT,
         **(headers or {}),
     }
@@ -181,7 +186,7 @@ async def async_request_json(
     gateway_label: str,
 ) -> HttpJsonResult:
     merged_headers = {
-        "Accept": "application/json",
+        "Accept": "application/json, text/plain, */*",
         "User-Agent": USER_AGENT,
         **(headers or {}),
     }

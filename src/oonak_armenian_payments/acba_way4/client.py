@@ -216,6 +216,13 @@ def build_checkout_form(
             message="ACBA Bank WAY4 credentials are incomplete for the selected environment.",
         )
 
+    if len(merchant_id) > 15 or len(terminal_id) > 8:
+        return FormPostCheckoutResult(
+            ok=False,
+            code="INVALID_CONFIGURATION",
+            message="ACBA Bank WAY4 merchant_id must be <= 15 chars and terminal_id <= 8 chars.",
+        )
+
     gateway_url = config.resolved_gateway_url()
 
     if not is_supported_currency(checkout.currency, SUPPORTED_CURRENCIES):
@@ -236,7 +243,28 @@ def build_checkout_form(
             message="Payment amount must be greater than zero.",
         )
 
+    formatted_amount = format_decimal(checkout.amount, 2)
+    if len(formatted_amount) > 12:
+        return FormPostCheckoutResult(
+            ok=False,
+            code="INVALID_AMOUNT",
+            message="Payment amount exceeds ACBA WAY4 12-character AMOUNT limit.",
+        )
+
+    if isinstance(checkout.order_id, bool):
+        return FormPostCheckoutResult(
+            ok=False,
+            code="INVALID_ORDER_ID",
+            message="ACBA WAY4 order_id must contain digits and cannot be a boolean.",
+        )
+
     order_num = _NON_DIGIT_RE.sub("", str(checkout.order_id))
+    if not order_num:
+        return FormPostCheckoutResult(
+            ok=False,
+            code="INVALID_ORDER_ID",
+            message="ACBA WAY4 order_id must contain at least one digit.",
+        )
     if len(order_num) < 6:
         order_num = order_num.zfill(6)
     order_num = order_num[:32]
@@ -249,14 +277,14 @@ def build_checkout_form(
     merch_url = config.merchant_url.strip() or (checkout.merchant_url or "")
 
     signed_fields: dict[str, str] = {
-        "AMOUNT": format_decimal(checkout.amount, 2)[:12],
+        "AMOUNT": formatted_amount,
         "CURRENCY": currency_alpha[:3],
         "ORDER": order_num,
         "DESC": _truncate_ascii_safe(checkout.description or f"Order {order_num}", 50),
         "MERCH_NAME": _truncate_ascii_safe(merch_name, 50),
         "MERCH_URL": merch_url.strip()[:250],
-        "MERCHANT": merchant_id[:15],
-        "TERMINAL": terminal_id[:8],
+        "MERCHANT": merchant_id,
+        "TERMINAL": terminal_id,
         "EMAIL": config.notification_email.strip()[:80],
         "TRTYPE": trtype,
         "COUNTRY": config.country_code.strip().upper()[:2],
@@ -310,12 +338,22 @@ def _map_gateway_response(data: dict[str, str], *, verified: bool) -> PaymentSta
         )
 
     if action == "0" and rc in ("", "00", "0"):
-        if trtype == TRTYPE_PREAUTH:
+        if trtype in (TRTYPE_SALE, TRTYPE_COMPLETION):
+            status = PaymentTransactionStatus.COMPLETED
+        elif trtype == TRTYPE_PREAUTH:
             status = PaymentTransactionStatus.AUTHORIZED
         elif trtype == TRTYPE_REVERSAL:
             status = PaymentTransactionStatus.REFUNDED
         else:
-            status = PaymentTransactionStatus.COMPLETED
+            return make_failed_status(
+                status=PaymentTransactionStatus.REJECTED,
+                gateway_order_id=data.get("ORDER", ""),
+                trtype=trtype,
+                action_code=action,
+                response_code=rc,
+                message=f'Unexpected or missing TRTYPE "{trtype}" in ACBA WAY4 response.',
+                raw=dict(data),
+            )
     else:
         status = PaymentTransactionStatus.FAILED
 
@@ -521,7 +559,7 @@ def _verify_backoffice_response(
             raw=parsed,
         )
 
-    if parsed.get("NONCE") and not timing_safe_equal(
+    if not parsed.get("NONCE") or not timing_safe_equal(
         sent_fields["NONCE"].upper(), parsed["NONCE"].upper()
     ):
         return make_failed_status(

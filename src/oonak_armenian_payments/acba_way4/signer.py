@@ -68,11 +68,16 @@ _ALGO_STRIP_RE = re.compile(r"hmac[_-]|-")
 def normalize_algorithm(algorithm: str) -> Way4MacAlgorithm:
     """Normalize MAC algorithm strings (`sha1`, `hmac-sha256`, `SHA-512`, etc.)."""
     algo = _ALGO_STRIP_RE.sub("", algorithm.strip().lower())
+    if algo == "sha1":
+        return "sha1"
     if algo == "sha256":
         return "sha256"
     if algo == "sha512":
         return "sha512"
-    return "sha1"
+    raise ValueError(
+        f'Unsupported ACBA WAY4 MAC algorithm "{algorithm}". '
+        'Expected "sha1", "sha256", or "sha512".'
+    )
 
 
 def _hashlib_digest(algo: Way4MacAlgorithm) -> Any:
@@ -107,14 +112,24 @@ def build_mac_source(fields: Mapping[str, Any], field_order: Sequence[str]) -> s
 def resolve_key_bytes(secret: str, key_format: Way4KeyFormat = "auto") -> bytes:
     """Resolve the secret key bytes according to `auto`, `hex`, or `raw` format."""
     trimmed = secret.strip()
+    if not trimmed:
+        raise ValueError("ACBA WAY4 secret key must not be empty.")
     fmt = key_format.strip().lower()
     if fmt == "raw":
         return trimmed.encode("utf-8")
     if fmt == "hex":
-        return bytes.fromhex(trimmed) if _is_hex_string(trimmed) else trimmed.encode("utf-8")
-    if len(trimmed) >= 28 and _is_hex_string(trimmed):
+        if not _is_hex_string(trimmed):
+            raise ValueError(
+                'ACBA WAY4 secret key is not valid even-length hex for key_format="hex".'
+            )
         return bytes.fromhex(trimmed)
-    return trimmed.encode("utf-8")
+    if fmt == "auto":
+        if len(trimmed) >= 28 and _is_hex_string(trimmed):
+            return bytes.fromhex(trimmed)
+        return trimmed.encode("utf-8")
+    raise ValueError(
+        f'Unsupported ACBA WAY4 secret_key_format "{key_format}". Expected "auto", "hex", or "raw".'
+    )
 
 
 def sign_mac(

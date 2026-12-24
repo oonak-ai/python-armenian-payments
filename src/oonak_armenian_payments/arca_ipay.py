@@ -261,8 +261,10 @@ class _BaseArcaIpayClient:
         alpha = normalize_currency(currency) if currency else None
         if alpha is not None:
             override = self._currency_credentials.get(alpha)
-            if override and override.username.strip() and override.password:
+            if override and override.username.strip() and override.password.strip():
                 return override.username.strip(), override.password
+        if not self._username or not self._password.strip():
+            return "", ""
         return self._username, self._password
 
     def _prepare_register(

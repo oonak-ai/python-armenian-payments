@@ -266,15 +266,16 @@ form = build_idram_checkout_form(
 )
 
 # 2. Handle RESULT_URL POST (both PRECHECK and final payment confirmation)
-result = verify_idram_callback(idram_cfg, post_form_data)
-if result.status is PaymentTransactionStatus.PRECHECK and result.verified:
-    # Check that order ORD-42 exists, is unpaid, and expects result.amount == 5000 AMD
-    return PlainTextResponse(result.http_reply, status_code=result.http_status)  # "OK", 200
+def handle_idram_result(post_form_data: dict[str, str]):
+    result = verify_idram_callback(idram_cfg, post_form_data)
+    if result.status is PaymentTransactionStatus.PRECHECK and result.verified:
+        # Check that order ORD-42 exists, is unpaid, and expects result.amount == 5000 AMD
+        return PlainTextResponse(result.http_reply, status_code=result.http_status)  # "OK", 200
 
-if result.status is PaymentTransactionStatus.COMPLETED:
-    assert_valid_settlement(result, expected_amount=5000, expected_currency="AMD")
-    mark_order_paid(result.gateway_order_id, trans_id=result.payment_id)
-    return PlainTextResponse(result.http_reply, status_code=result.http_status)  # "OK", 200
+    if result.status is PaymentTransactionStatus.COMPLETED:
+        assert_valid_settlement(result, expected_amount=5000, expected_currency="AMD")
+        mark_order_paid(result.gateway_order_id, trans_id=result.rrn)
+        return PlainTextResponse(result.http_reply, status_code=result.http_status)  # "OK", 200
 ```
 
 ### 6. Telcell Wallet

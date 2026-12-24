@@ -215,6 +215,7 @@ class _BaseFastshiftClient:
             isinstance(checkout.amount, bool)
             or not math.isfinite(checkout.amount)
             or checkout.amount <= 0
+            or round(checkout.amount) <= 0
         ):
             return (
                 None,
@@ -222,7 +223,7 @@ class _BaseFastshiftClient:
                 RedirectCheckoutResult(
                     ok=False,
                     code="INVALID_AMOUNT",
-                    message="Payment amount must be greater than zero.",
+                    message="Payment amount must round to at least 1 AMD.",
                 ),
             )
 

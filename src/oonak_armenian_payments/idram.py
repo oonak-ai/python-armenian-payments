@@ -82,11 +82,13 @@ def compute_idram_checksum(
     trans_date: str,
 ) -> str:
     """Compute uppercase 32-char MD5 `EDP_CHECKSUM` per Idram Merchant API spec."""
+    if not rec_account.strip() or not secret_key.strip():
+        raise ValueError("Idram rec_account and secret_key must not be empty.")
     source = ":".join(
         [
-            rec_account,
+            rec_account.strip(),
             amount,
-            secret_key,
+            secret_key.strip(),
             bill_no,
             payer_account,
             trans_id,
@@ -102,7 +104,9 @@ def verify_idram_checksum(
     secret_key: str,
 ) -> bool:
     """Timing-safe verification of incoming Idram `EDP_CHECKSUM` (rejects empty secrets)."""
-    if not rec_account.strip() or not secret_key.strip():
+    cleaned_account = rec_account.strip()
+    cleaned_secret = secret_key.strip()
+    if not cleaned_account or not cleaned_secret:
         return False
     raw_received = payload.get("EDP_CHECKSUM")
     received = raw_received.strip().upper() if isinstance(raw_received, str) else ""
@@ -114,9 +118,9 @@ def verify_idram_checksum(
         return "" if val is None else str(val)
 
     expected = compute_idram_checksum(
-        rec_account=rec_account,
+        rec_account=cleaned_account,
         amount=_raw_str("EDP_AMOUNT"),
-        secret_key=secret_key,
+        secret_key=cleaned_secret,
         bill_no=_raw_str("EDP_BILL_NO"),
         payer_account=_raw_str("EDP_PAYER_ACCOUNT"),
         trans_id=_raw_str("EDP_TRANS_ID"),

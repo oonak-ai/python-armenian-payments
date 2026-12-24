@@ -30,8 +30,11 @@ def settlement_failure_reason(
     if not result.status.is_settlement():
         return f'Transaction status "{result.status.value}" is not a settled payment status.'
 
-    if result.amount is None:
+    if result.amount is None or isinstance(result.amount, bool):
         return "Transaction result is missing a settled amount (fail closed)."
+
+    if isinstance(expected_amount, bool) or isinstance(tolerance, bool):
+        return "Transaction amount and tolerance must be numeric (not boolean)."
 
     if not math.isfinite(result.amount) or not math.isfinite(expected_amount):
         return "Transaction amount is not a finite number."
