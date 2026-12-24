@@ -1,0 +1,100 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "oonak-armenian-payments"
+version = "1.0.0"
+description = "Typed sync & async Python SDK for all 9 Armenian payment gateways — ACBA Bank (WAY4), Ameriabank (vPOS 3.1), Inecobank (PG v1.3), ArCa / BPC IPay (AraratBank, Converse Bank, ArmEconomBank), Idram & Rocket Line, Telcell Wallet, and FastShift."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+  { name = "Oonak / Future Systems LLC", email = "hello@oonak.ai" },
+]
+keywords = [
+  "oonak",
+  "oonatools",
+  "armenia",
+  "armenian-payments",
+  "payments",
+  "acba",
+  "way4",
+  "ameriabank",
+  "vpos",
+  "inecobank",
+  "arca",
+  "ipay",
+  "araratbank",
+  "conversebank",
+  "armeconombank",
+  "idram",
+  "telcell",
+  "fastshift",
+  "amd",
+  "fastapi",
+  "django",
+  "sdk",
+]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Office/Business :: Financial",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+  "Typing :: Typed",
+]
+dependencies = [
+  "httpx>=0.24.0,<1.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "pytest-asyncio>=0.24",
+  "ruff>=0.8",
+  "mypy>=1.11",
+  "build>=1.2",
+  "twine>=5.1",
+]
+
+[project.urls]
+Homepage = "https://oonatools.oonak.ai/tools/python-armenian-payments"
+Repository = "https://github.com/oonak-ai/python-armenian-payments"
+Issues = "https://github.com/oonak-ai/python-armenian-payments/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+oonak_armenian_payments = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "S", "RUF"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S105", "S106"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+warn_unused_ignores = true
+warn_unreachable = true
+packages = ["oonak_armenian_payments"]
+mypy_path = "src"
