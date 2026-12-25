@@ -149,7 +149,7 @@ def parse_arca_order_status(
 ) -> PaymentStatusResult:
     """Parse a BPC IPay `getOrderStatusExtended.do` JSON response."""
     raw_dict = dict(data)
-    ec = read_str(raw_dict, "errorCode", "ErrorCode") or "0"
+    ec = read_str(raw_dict, "errorCode", "ErrorCode")
     em = read_str(raw_dict, "errorMessage", "ErrorMessage")
 
     raw_order_status = raw_dict.get("orderStatus")
@@ -188,13 +188,17 @@ def parse_arca_order_status(
     raw_curr = read_str(raw_dict, "currency", "currencyCode")
     currency = normalize_currency(raw_curr) if raw_curr else None
 
-    if ec not in ("0", ""):
+    if ec != "0":
         return make_failed_status(
             gateway_order_id=order_number,
             payment_id=pg_order_id,
             action_code=action_code,
             response_code=ec,
-            message=em or action_desc or f"BPC IPay error code {ec}.",
+            message=(
+                em or action_desc or "BPC IPay status response did not include an errorCode field."
+                if not ec
+                else em or action_desc or f"BPC IPay error code {ec}."
+            ),
             raw=raw_dict,
         )
 
@@ -355,19 +359,23 @@ class _BaseArcaIpayClient:
             return RedirectCheckoutResult(ok=False, code="HTTP_ERROR", message=resp.error)
 
         data = resp.data
-        ec_float = _to_finite_float(data.get("errorCode"))
-        error_code = int(ec_float) if ec_float is not None else 0
+        has_ec = (
+            ("errorCode" in data and data["errorCode"] is not None)
+            or ("ErrorCode" in data and data["ErrorCode"] is not None)
+        )
+        ec_str = read_str(data, "errorCode", "ErrorCode")
         error_message = read_str(data, "errorMessage", "ErrorMessage")
         pg_order_id = read_str(data, "orderId")
         form_url = read_str(data, "formUrl")
 
-        if error_code != 0 or not pg_order_id or not form_url:
+        if (has_ec and ec_str != "0") or not pg_order_id or not form_url:
+            ec_label = ec_str or "missing"
             return RedirectCheckoutResult(
                 ok=False,
-                code=str(error_code),
+                code=ec_str or "REGISTER_FAILED",
                 message=(
                     f"{self._bank_name} order registration failed: "
-                    f"{error_message or f'errorCode {error_code}'}"
+                    f"{error_message or f'errorCode {ec_label}'}"
                 ),
                 raw=data,
             )

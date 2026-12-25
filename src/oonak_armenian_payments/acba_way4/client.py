@@ -107,9 +107,11 @@ class AcbaWay4Config:
     timeout: float = 30.0
 
     def resolved_gateway_url(self) -> str:
-        explicit = (self.gateway_url or "").strip()
-        if explicit:
-            return normalize_https_base_url(explicit, "ACBA WAY4")
+        if self.gateway_url is not None and (
+            self.gateway_url.strip() != ""
+            or any(ord(c) < 32 or ord(c) == 127 for c in self.gateway_url)
+        ):
+            return normalize_https_base_url(self.gateway_url, "ACBA WAY4")
         return DEFAULT_LIVE_URL if self.environment == "live" else DEFAULT_TEST_URL
 
     def __repr__(self) -> str:
@@ -265,9 +267,14 @@ def build_checkout_form(
             code="INVALID_ORDER_ID",
             message="ACBA WAY4 order_id must contain at least one digit.",
         )
+    if len(order_num) > 32:
+        return FormPostCheckoutResult(
+            ok=False,
+            code="INVALID_ORDER_ID",
+            message="ACBA WAY4 order_id must not exceed 32 digits.",
+        )
     if len(order_num) < 6:
         order_num = order_num.zfill(6)
-    order_num = order_num[:32]
 
     trtype: Literal["0", "1"] = (
         TRTYPE_PREAUTH if config.transaction_mode == "preauth" else TRTYPE_SALE

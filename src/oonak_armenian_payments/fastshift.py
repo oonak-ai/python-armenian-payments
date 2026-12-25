@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from ._http import (
     timing_safe_equal,
 )
 from .currency import normalize_currency
+from .exceptions import GatewayConfigurationError
 from .redactor import REDACTED_PLACEHOLDER
 from .types import (
     GatewayEnvironment,
@@ -171,8 +173,24 @@ def parse_fastshift_status_response(
     )
 
 
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _is_safe_fastshift_order_number(value: str) -> bool:
+    if _CONTROL_CHARS_RE.search(value):
+        return False
+    cleaned = value.strip()
+    if not cleaned:
+        return False
+    return "." not in cleaned and "/" not in cleaned and "\\" not in cleaned
+
+
 class _BaseFastshiftClient:
     def __init__(self, config: FastshiftConfig) -> None:
+        if _CONTROL_CHARS_RE.search(config.bearer_token):
+            raise GatewayConfigurationError(
+                "FastShift bearer_token contains invalid control characters."
+            )
         default_url = (
             FASTSHIFT_DEFAULT_LIVE_URL
             if config.environment == "live"
@@ -227,11 +245,37 @@ class _BaseFastshiftClient:
                 ),
             )
 
-        order_number = (
-            checkout.order_number.strip()
-            if checkout.order_number and checkout.order_number.strip()
-            else generate_fastshift_order_number()
-        )
+        if checkout.order_number is not None:
+            if _CONTROL_CHARS_RE.search(checkout.order_number):
+                return (
+                    None,
+                    "",
+                    RedirectCheckoutResult(
+                        ok=False,
+                        code="INVALID_ORDER_NUMBER",
+                        message="FastShift order_number contains invalid control characters.",
+                    ),
+                )
+            trimmed_order = checkout.order_number.strip()
+            if trimmed_order:
+                if not _is_safe_fastshift_order_number(checkout.order_number):
+                    return (
+                        None,
+                        "",
+                        RedirectCheckoutResult(
+                            ok=False,
+                            code="INVALID_ORDER_NUMBER",
+                            message=(
+                                'FastShift order_number must not contain ".", "..", "/", "\\", '
+                                "or control characters."
+                            ),
+                        ),
+                    )
+                order_number = trimmed_order
+            else:
+                order_number = generate_fastshift_order_number()
+        else:
+            order_number = generate_fastshift_order_number()
         body = {
             "order_number": order_number,
             "amount": round(checkout.amount),
@@ -344,6 +388,11 @@ class FastshiftClient(_BaseFastshiftClient):
         return self._parse_register_response(resp, order_number)
 
     def get_order_status(self, order_number: str) -> PaymentStatusResult:
+        if _CONTROL_CHARS_RE.search(order_number):
+            return make_failed_status(
+                status=PaymentTransactionStatus.REJECTED,
+                message="Invalid FastShift order_number containing control characters.",
+            )
         cleaned = order_number.strip()
         if not self._bearer_token:
             return make_failed_status(
@@ -355,6 +404,12 @@ class FastshiftClient(_BaseFastshiftClient):
             return make_failed_status(
                 status=PaymentTransactionStatus.REJECTED,
                 message="Missing FastShift order_number for status lookup.",
+            )
+        if not _is_safe_fastshift_order_number(order_number):
+            return make_failed_status(
+                status=PaymentTransactionStatus.REJECTED,
+                gateway_order_id=cleaned,
+                message="Invalid FastShift order_number containing unsafe characters.",
             )
         resp = request_json(
             self._client,
@@ -373,15 +428,13 @@ class FastshiftClient(_BaseFastshiftClient):
         return parse_fastshift_status_response(resp.data, cleaned)
 
     def verify_callback(self, payload: Mapping[str, Any]) -> PaymentStatusResult:
-        order_number = (
-            payload["order_number"].strip() if isinstance(payload.get("order_number"), str) else ""
-        )
-        if not order_number:
+        raw_order = payload["order_number"] if isinstance(payload.get("order_number"), str) else ""
+        if not raw_order.strip() and not _CONTROL_CHARS_RE.search(raw_order):
             return make_failed_status(
                 status=PaymentTransactionStatus.REJECTED,
                 message="Missing FastShift order_number in callback payload.",
             )
-        return self.get_order_status(order_number)
+        return self.get_order_status(raw_order)
 
 
 class AsyncFastshiftClient(_BaseFastshiftClient):
@@ -430,6 +483,11 @@ class AsyncFastshiftClient(_BaseFastshiftClient):
         return self._parse_register_response(resp, order_number)
 
     async def get_order_status(self, order_number: str) -> PaymentStatusResult:
+        if _CONTROL_CHARS_RE.search(order_number):
+            return make_failed_status(
+                status=PaymentTransactionStatus.REJECTED,
+                message="Invalid FastShift order_number containing control characters.",
+            )
         cleaned = order_number.strip()
         if not self._bearer_token:
             return make_failed_status(
@@ -441,6 +499,12 @@ class AsyncFastshiftClient(_BaseFastshiftClient):
             return make_failed_status(
                 status=PaymentTransactionStatus.REJECTED,
                 message="Missing FastShift order_number for status lookup.",
+            )
+        if not _is_safe_fastshift_order_number(order_number):
+            return make_failed_status(
+                status=PaymentTransactionStatus.REJECTED,
+                gateway_order_id=cleaned,
+                message="Invalid FastShift order_number containing unsafe characters.",
             )
         resp = await async_request_json(
             self._client,
@@ -459,12 +523,10 @@ class AsyncFastshiftClient(_BaseFastshiftClient):
         return parse_fastshift_status_response(resp.data, cleaned)
 
     async def verify_callback(self, payload: Mapping[str, Any]) -> PaymentStatusResult:
-        order_number = (
-            payload["order_number"].strip() if isinstance(payload.get("order_number"), str) else ""
-        )
-        if not order_number:
+        raw_order = payload["order_number"] if isinstance(payload.get("order_number"), str) else ""
+        if not raw_order.strip() and not _CONTROL_CHARS_RE.search(raw_order):
             return make_failed_status(
                 status=PaymentTransactionStatus.REJECTED,
                 message="Missing FastShift order_number in callback payload.",
             )
-        return await self.get_order_status(order_number)
+        return await self.get_order_status(raw_order)

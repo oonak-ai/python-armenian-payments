@@ -44,9 +44,18 @@ _SENSITIVE_KEY_NEEDLES: tuple[str, ...] = (
 
 _INSPECTABLE_CONTAINERS: frozenset[str] = frozenset({"cardauthinfo", "card_auth_info"})
 
-_AUTH_HEADER_RE = re.compile(r"\b(Bearer|Basic)\s+\S+", re.IGNORECASE)
+_URL_USERINFO_RE = re.compile(r"(https?://)([^/\s@]+)@", re.IGNORECASE)
+_HEADER_SECRET_RE = re.compile(
+    r"\b(X-Api-Token|X-Api-Key)\s*[:=]\s*[^\s,;\"'&]+",
+    re.IGNORECASE,
+)
+_AUTH_HEADER_RE = re.compile(r"\b(Bearer|Basic)\s+[^\s,;\"'&]+", re.IGNORECASE)
+_JSON_SECRET_RE = re.compile(
+    r"""(["'])(password|passwd|secret|client_secret|private_key|token|api_token|access_token|refresh_token|api_key|apikey|p_sign|checksum|opaque|shop_key|mac_key|merchantpass)\1\s*:\s*(["'])[^"']*\3""",
+    re.IGNORECASE,
+)
 _QUERY_SECRET_RE = re.compile(
-    r"(ap_sig|p_sign|password|secret|token|checksum|opaque)=[^&\s#]+",
+    r"(ap_sig|p_sign|password|passwd|secret|client_secret|private_key|token|api_token|access_token|refresh_token|api_key|apikey|checksum|opaque)=[^&\s#,\"';]+",
     re.IGNORECASE,
 )
 
@@ -58,8 +67,11 @@ def is_sensitive_key(key: str) -> bool:
 
 
 def redact_string(value: str) -> str:
-    """Mask Bearer/Basic credentials and sensitive query parameters in a string."""
-    redacted = _AUTH_HEADER_RE.sub(rf"\1 {REDACTED_PLACEHOLDER}", value)
+    """Mask URL userinfo, Bearer/Basic, X-Api-Token, JSON secrets, and query parameters."""
+    redacted = _URL_USERINFO_RE.sub(rf"\1{REDACTED_PLACEHOLDER}@", value)
+    redacted = _HEADER_SECRET_RE.sub(rf"\1: {REDACTED_PLACEHOLDER}", redacted)
+    redacted = _AUTH_HEADER_RE.sub(rf"\1 {REDACTED_PLACEHOLDER}", redacted)
+    redacted = _JSON_SECRET_RE.sub(rf'\1\2\1: \3{REDACTED_PLACEHOLDER}\3', redacted)
     return _QUERY_SECRET_RE.sub(rf"\1={REDACTED_PLACEHOLDER}", redacted)
 
 

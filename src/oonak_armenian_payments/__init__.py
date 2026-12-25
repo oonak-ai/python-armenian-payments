@@ -112,7 +112,7 @@ from .types import (
     make_failed_status,
 )
 
-__version__ = "1.0.2"
+__version__ = "1.0.3"
 
 __all__ = [
     "AMD_SYMBOL",

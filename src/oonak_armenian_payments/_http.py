@@ -16,7 +16,7 @@ import httpx
 from .exceptions import GatewayConfigurationError
 from .redactor import redact_string
 
-USER_AGENT = "OonaTools-Python-ArmenianPayments/1.0.2"
+USER_AGENT = "OonaTools-Python-ArmenianPayments/1.0.3"
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
 _WHITESPACE_RE = re.compile(r"[\r\n\t]+")
 
@@ -46,26 +46,38 @@ def md5_hex(message: str) -> str:
 
 
 def normalize_https_base_url(url: str, label: str) -> str:
-    """Validate and normalize a strict HTTPS gateway URL (no userinfo or control chars)."""
+    """Validate and normalize a strict HTTPS gateway URL (no userinfo/query/fragment/backslash)."""
+    if _CONTROL_CHARS_RE.search(url):
+        raise GatewayConfigurationError(f"{label} base URL contains invalid control characters.")
     trimmed = url.strip().rstrip("/")
-    if not trimmed or _CONTROL_CHARS_RE.search(trimmed):
+    if not trimmed or "\\" in trimmed:
         raise GatewayConfigurationError(f'{label} base URL is not a valid URL: "{url}".')
     parsed = urlparse(trimmed)
     if parsed.scheme.lower() != "https" or not parsed.hostname:
         raise GatewayConfigurationError(
             f'{label} base URL must use HTTPS (got "{parsed.scheme or url}").'
         )
-    if parsed.username is not None or parsed.password is not None:
+    if (
+        parsed.username is not None
+        or parsed.password is not None
+        or "@" in trimmed
+        or parsed.query != ""
+        or parsed.fragment != ""
+        or "?" in trimmed
+        or "#" in trimmed
+    ):
         raise GatewayConfigurationError(
-            f"{label} base URL must not contain embedded userinfo credentials."
+            f"{label} base URL must not contain userinfo, query parameters, or fragments."
         )
     return trimmed
 
 
 def is_safe_https_redirect_url(url: str) -> bool:
-    """Return True iff `url` is a clean HTTPS URL with a hostname, no userinfo, no control chars."""
+    """Return True iff `url` is a clean HTTPS URL without userinfo, backslash, or control chars."""
+    if _CONTROL_CHARS_RE.search(url):
+        return False
     trimmed = url.strip()
-    if not trimmed or _CONTROL_CHARS_RE.search(trimmed):
+    if not trimmed or "\\" in trimmed:
         return False
     parsed = urlparse(trimmed)
     return (
@@ -73,6 +85,7 @@ def is_safe_https_redirect_url(url: str) -> bool:
         and bool(parsed.hostname)
         and parsed.username is None
         and parsed.password is None
+        and "@" not in parsed.netloc
     )
 
 

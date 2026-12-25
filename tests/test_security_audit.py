@@ -20,6 +20,7 @@ from oonak_armenian_payments import (
     FastshiftClient,
     FastshiftConfig,
     FastshiftRegisterOrderInput,
+    GatewayConfigurationError,
     InecoClient,
     InecoConfig,
     InecoRegisterOrderInput,
@@ -29,13 +30,16 @@ from oonak_armenian_payments import (
     compute_idram_checksum,
     compute_telcell_callback_checksum,
     compute_telcell_request_code,
+    parse_arca_order_status,
+    parse_ineco_order_status,
+    redact_string,
     verify_acba_callback,
     verify_ameria_opaque,
     verify_idram_checksum,
     verify_settlement,
     verify_telcell_callback_checksum,
 )
-from oonak_armenian_payments._http import is_safe_https_redirect_url
+from oonak_armenian_payments._http import is_safe_https_redirect_url, normalize_https_base_url
 from oonak_armenian_payments.acba_way4 import (
     RESPONSE_FIELDS,
     normalize_algorithm,
@@ -287,3 +291,75 @@ def test_arca_ipay_sends_text_plain_accept_header_to_avoid_http_406() -> None:
         res = client.get_order_status(order_id="1")
         assert res.response_code == "5"
         assert "text/plain" in seen_accept and "*/*" in seen_accept
+
+
+def test_arca_and_ineco_fail_closed_when_error_code_missing_or_empty() -> None:
+    for payload in ({"orderStatus": 2, "amount": 10000}, {"errorCode": "", "orderStatus": 2}):
+        arca_res = parse_arca_order_status(payload, "arca-1")
+        assert arca_res.verified is False
+        assert arca_res.status is PaymentTransactionStatus.FAILED
+
+        ineco_res = parse_ineco_order_status(payload, "ineco-1")
+        assert ineco_res.verified is False
+        assert ineco_res.status is PaymentTransactionStatus.FAILED
+
+
+def test_fastshift_rejects_invalid_order_numbers_and_bearer_token_control_chars() -> None:
+    with pytest.raises(GatewayConfigurationError):
+        FastshiftClient(FastshiftConfig(bearer_token="tok\r\nX-Inject: 1"))
+    with pytest.raises(GatewayConfigurationError):
+        FastshiftClient(FastshiftConfig(bearer_token="tok\t"))
+
+    with FastshiftClient(FastshiftConfig(bearer_token="valid-tok")) as fs:
+        for bad_order in (".", "..", "../admin", "a/b", "a\\b", "ord\n1", "ord\x7f1"):
+            reg = fs.register_order(
+                FastshiftRegisterOrderInput(
+                    amount=1000,
+                    callback_url="https://shop.am/cb",
+                    order_number=bad_order,
+                )
+            )
+            assert reg.ok is False and reg.code == "INVALID_ORDER_NUMBER"
+
+            st = fs.get_order_status(bad_order)
+            assert st.verified is False and st.status is PaymentTransactionStatus.REJECTED
+
+            cb = fs.verify_callback({"order_number": bad_order})
+            assert cb.verified is False and cb.status is PaymentTransactionStatus.REJECTED
+
+
+def test_acba_rejects_oversized_order_id_instead_of_truncation() -> None:
+    cfg = _acba_cfg()
+    with AcbaWay4Client(cfg) as acba:
+        res = acba.build_checkout_form(
+            AcbaWay4CheckoutInput(
+                order_id="1" * 33,
+                amount=1000,
+                currency="AMD",
+                return_url="https://shop.am/cb",
+            )
+        )
+        assert res.ok is False and res.code == "INVALID_ORDER_ID"
+
+
+def test_normalize_https_base_url_rejects_query_fragment_backslash_and_control_chars() -> None:
+    for bad_url in (
+        "https://bank.am/api?foo=1",
+        "https://bank.am/api#frag",
+        r"https://bank.am\api",
+        "https://bank.am/api\n",
+        "https://bank.am/api\t",
+        "https://@bank.am/api",
+    ):
+        with pytest.raises(GatewayConfigurationError):
+            normalize_https_base_url(bad_url, "Test")
+
+
+def test_expanded_redactor_masks_userinfo_headers_json_and_query_secrets() -> None:
+    sample = (
+        "https://alice:hunter2@bank.am/api?api_key=ak_1&access_token=at_2 "
+        'X-Api-Token: hdm_tok_99 {"password": "pw_secret", "client_secret": "cs_99"}'
+    )
+    redacted = redact_string(sample)
+    for leaked in ("alice", "hunter2", "ak_1", "at_2", "hdm_tok_99", "pw_secret", "cs_99"):
+        assert leaked not in redacted
